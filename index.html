@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SME AX - AI 통합 대시보드 V3</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@400;600;800&display=swap');
+        body { font-family: 'Pretendard', sans-serif; background-color: #0f172a; color: #f1f5f9; }
+        .glass-panel { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(10px); border: 1px solid rgba(51, 65, 85, 0.5); }
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        
+        /* 미니맵(디지털 트윈) 그리드 배경 */
+        .blueprint-bg {
+            background-color: #0f172a;
+            background-image: linear-gradient(rgba(51, 65, 85, 0.3) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(51, 65, 85, 0.3) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        /* AI 리포트 커서 깜빡임 효과 */
+        .cursor-blink::after { content: '|'; animation: blink 1s step-end infinite; }
+        @keyframes blink { 50% { opacity: 0; } }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col p-4 md:p-6 gap-4">
+
+    <!-- Header & ROI Progress -->
+    <header class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 pb-2">
+        <div>
+            <h1 class="text-2xl font-bold flex items-center gap-3">
+                <span class="relative flex h-4 w-4"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-4 w-4 bg-emerald-500"></span></span>
+                SME AX <span class="text-slate-400 text-sm font-normal border-l border-slate-600 pl-2 ml-1">스마트팩토리 관제 대시보드</span>
+            </h1>
+        </div>
+        <div class="flex items-center gap-4">
+            <span class="text-sm font-bold text-slate-300">AI 자동 제어 시스템</span>
+            <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="aiToggle" class="sr-only peer" checked>
+                <div class="w-14 h-7 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-emerald-500 shadow-lg"></div>
+            </label>
+        </div>
+    </header>
+
+    <!-- ROI (투자 수익률) 게이지 -->
+    <div class="glass-panel rounded-xl p-4 flex flex-col gap-2">
+        <div class="flex justify-between items-end">
+            <div>
+                <p class="text-xs text-amber-400 font-bold mb-1">🎯 비즈니스 ROI 모니터링</p>
+                <p class="text-sm">이번 달 AI 제어 목표 절감액 달성률</p>
+            </div>
+            <div class="text-right">
+                <span class="text-2xl font-black text-emerald-400" id="savedCostDisp">0</span>
+                <span class="text-sm text-slate-400"> / 2,000,000 원</span>
+            </div>
+        </div>
+        <div class="w-full bg-slate-800 rounded-full h-3 mt-1 overflow-hidden">
+            <div id="roiProgressBar" class="bg-gradient-to-r from-emerald-500 to-teal-400 h-3 rounded-full transition-all duration-500" style="width: 0%"></div>
+        </div>
+    </div>
+
+    <!-- Main Grid -->
+    <main class="grid grid-cols-1 lg:grid-cols-3 gap-4 flex-1">
+        
+        <!-- Left: Chart & AI Report (2 Columns wide) -->
+        <div class="lg:col-span-2 flex flex-col gap-4">
+            
+            <!-- Realtime Chart Panel -->
+            <div class="glass-panel rounded-2xl p-5 flex-1 min-h-[300px] flex flex-col">
+                <div class="flex justify-between items-start mb-4">
+                    <div>
+                        <h2 class="text-lg font-bold">실시간 공장 총 전력 부하 (kW)</h2>
+                        <p class="text-xs text-slate-400">빨간색 점선(500kW) 초과 시 누진세 페널티 부과 구간</p>
+                    </div>
+                    <div class="text-right">
+                        <p class="text-4xl font-black text-white" id="totalPowerDisp">0 <span class="text-sm font-normal text-slate-400">kW</span></p>
+                    </div>
+                </div>
+                <div class="flex-1 relative w-full">
+                    <canvas id="powerChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Generative AI Report -->
+            <div class="glass-panel rounded-2xl p-5 border border-indigo-500/30 bg-indigo-900/10 h-48 flex flex-col relative overflow-hidden">
+                <div class="flex justify-between items-center mb-3">
+                    <h3 class="text-sm font-bold text-indigo-400 flex items-center gap-2">
+                        ✨ 생성형 AI 현장 브리핑
+                    </h3>
+                    <button id="generateReportBtn" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-1.5 rounded-md transition shadow-lg shadow-indigo-900">
+                        AI 리포트 요약하기
+                    </button>
+                </div>
+                <div class="flex-1 bg-slate-900/80 rounded-lg p-3 overflow-y-auto text-sm text-slate-300 leading-relaxed font-mono" id="aiReportContainer">
+                    <p class="text-slate-500">우측 상단의 버튼을 눌러 이번 주 공장 가동 현황 및 비용 절감 AI 리포트를 생성하세요.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: Digital Twin, Controls, Logs (1 Column wide) -->
+        <div class="flex flex-col gap-4">
+            
+            <!-- Digital Twin (미니 공장 맵) -->
+            <div class="glass-panel rounded-2xl p-4">
+                <h2 class="text-sm font-bold mb-3">공장 레이아웃 (디지털 트윈)</h2>
+                <div class="relative w-full h-40 blueprint-bg border border-slate-700 rounded-lg overflow-hidden">
+                    <!-- Machine 1 -->
+                    <div id="map-m1" class="absolute top-4 left-4 p-2 bg-slate-800 border-2 border-emerald-500 rounded text-xs text-center w-24 transition-colors">
+                        <div id="dot-m1" class="w-2 h-2 rounded-full bg-emerald-400 mx-auto mb-1 animate-pulse"></div>
+                        프레스 1호기
+                    </div>
+                    <!-- Machine 2 -->
+                    <div id="map-m2" class="absolute top-4 right-4 p-2 bg-slate-800 border-2 border-emerald-500 rounded text-xs text-center w-24 transition-colors">
+                        <div id="dot-m2" class="w-2 h-2 rounded-full bg-emerald-400 mx-auto mb-1 animate-pulse"></div>
+                        프레스 2호기
+                    </div>
+                    <!-- Machine 3 -->
+                    <div id="map-m3" class="absolute bottom-4 left-[30%] p-2 bg-slate-800 border-2 border-emerald-500 rounded text-xs text-center w-28 transition-colors">
+                        <div id="dot-m3" class="w-2 h-2 rounded-full bg-emerald-400 mx-auto mb-1 animate-pulse"></div>
+                        공조기/컴프레서
+                    </div>
+                </div>
+            </div>
+
+            <!-- Presenter Control Panel -->
+            <div class="glass-panel rounded-2xl p-4 border-l-4 border-l-amber-500">
+                <h3 class="text-xs font-bold text-slate-400 mb-2">시연용 이벤트 발생 (발표자 조작)</h3>
+                <div class="flex gap-2">
+                    <button id="simSurgeBtn" class="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg py-2 text-xs font-bold text-amber-400 transition-colors">
+                        과부하 발생 ⚡
+                    </button>
+                    <button id="simVibeBtn" class="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg py-2 text-xs font-bold text-rose-400 transition-colors">
+                        진동 이상 발생 ⚙️
+                    </button>
+                </div>
+            </div>
+
+            <!-- AI Action Log -->
+            <div class="glass-panel rounded-2xl p-4 flex-1 flex flex-col min-h-[150px]">
+                <h2 class="text-sm font-bold mb-2">실시간 시스템 로그</h2>
+                <div id="logBox" class="flex-1 overflow-y-auto scrollbar-hide text-[11px] font-mono space-y-2 text-slate-300">
+                    <p class="text-slate-500">[시스템] 대시보드 로딩 완료. 모니터링을 시작합니다.</p>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        // State
+        let isAiOn = true;
+        let totalPower = 0;
+        let savedMoney = 1450000; // 초기값을 주어 게이지가 어느정도 차있게 설정
+        let surgeActive = false;
+        const PEAK_THRESHOLD = 500;
+        const TARGET_MONEY = 2000000;
+
+        // Machines Data
+        const machines = [
+            { id: 1, name: '프레스 1호기', type: 'main', power: 150, isAbnormal: false, domMap: 'map-m1', domDot: 'dot-m1' },
+            { id: 2, name: '프레스 2호기', type: 'main', power: 140, isAbnormal: false, domMap: 'map-m2', domDot: 'dot-m2' },
+            { id: 3, name: '컴프레서', type: 'sub', power: 120, isAbnormal: false, domMap: 'map-m3', domDot: 'dot-m3' }
+        ];
+
+        // UI Elements
+        const aiToggle = document.getElementById('aiToggle');
+        const totalPowerDisp = document.getElementById('totalPowerDisp');
+        const savedCostDisp = document.getElementById('savedCostDisp');
+        const roiProgressBar = document.getElementById('roiProgressBar');
+        const logBox = document.getElementById('logBox');
+        const aiReportContainer = document.getElementById('aiReportContainer');
+
+        // Buttons
+        document.getElementById('simSurgeBtn').addEventListener('click', triggerSurge);
+        document.getElementById('simVibeBtn').addEventListener('click', triggerVibration);
+        document.getElementById('generateReportBtn').addEventListener('click', generateAIReport);
+
+        aiToggle.addEventListener('change', (e) => {
+            isAiOn = e.target.checked;
+            addLog(isAiOn ? "AI 자동 제어 시스템이 활성화되었습니다." : "AI 제어가 해제되었습니다. 수동 모드로 전환합니다.", isAiOn ? "success" : "warn");
+        });
+
+        // Logger
+        function addLog(msg, type="info") {
+            const time = new Date().toLocaleTimeString('ko-KR', { hour12: false });
+            let color = "text-slate-300";
+            if(type === "warn") color = "text-amber-400";
+            if(type === "error") color = "text-rose-400 font-bold";
+            if(type === "success") color = "text-emerald-400";
+            
+            const p = document.createElement('p');
+            p.className = color;
+            p.innerText = `[${time}] ${msg}`;
+            logBox.prepend(p);
+            if(logBox.children.length > 20) logBox.removeChild(logBox.lastChild);
+        }
+
+        // Chart.js Setup
+        const ctx = document.getElementById('powerChart').getContext('2d');
+        const chartData = Array(20).fill(380);
+        const labels = Array(20).fill('');
+        const limitData = Array(20).fill(PEAK_THRESHOLD);
+
+        const chart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        label: '실시간 전력', data: chartData, borderColor: '#3b82f6', backgroundColor: 'rgba(59, 130, 246, 0.1)', borderWidth: 3, fill: true, tension: 0.4, pointRadius: 0
+                    },
+                    {
+                        label: '누진세 위험선', data: limitData, borderColor: '#ef4444', borderWidth: 2, borderDash: [5, 5], fill: false, pointRadius: 0
+                    }
+                ]
+            },
+            options: {
+                responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+                scales: { x: { display: false }, y: { min: 200, max: 700, grid: { color: '#1e293b' }, ticks: { color: '#64748b' } } }
+            }
+        });
+
+        // Scenarios
+        function triggerSurge() {
+            surgeActive = true;
+            addLog("!! 공장 전 라인 풀가동 시작 (전력 급증)", "warn");
+            setTimeout(() => { surgeActive = false; }, 8000);
+        }
+
+        function triggerVibration() {
+            machines[0].isAbnormal = true; // 프레스 1호기 에러
+            addLog("프레스 1호기에서 이상 진동 감지됨", "error");
+            setTimeout(() => {
+                machines[0].isAbnormal = false;
+                addLog("프레스 1호기 진동 안정화 (관리자 확인 완료)", "success");
+            }, 10000);
+        }
+
+        // AI Generative Report Typing Effect
+        function generateAIReport() {
+            const btn = document.getElementById('generateReportBtn');
+            btn.disabled = true;
+            btn.innerText = "생성 중...";
+            
+            const reportText = "📊 [금주 AI 관제 브리핑]\n\n✅ 에너지 관리: 이번 주 총 4회의 피크 전력 위협이 있었으나, AI가 컴프레서 출력을 자동 제어하여 누진세 발생을 100% 방어했습니다.\n\n⚠️ 예지 정비: 프레스 1호기의 모터 진동 패턴이 평소 대비 15% 증가했습니다. 베어링 마모가 의심되니 금주 내 예방 정비를 권장합니다.\n\n💡 결론: 지속적인 원가 절감 달성 중이며, 장비 가동률은 정상 수준(92%)을 유지하고 있습니다.";
+            
+            aiReportContainer.innerHTML = '<p id="typewriter" class="cursor-blink text-indigo-200"></p>';
+            const target = document.getElementById('typewriter');
+            
+            let i = 0;
+            function typeWriter() {
+                if (i < reportText.length) {
+                    target.innerHTML += reportText.charAt(i) === '\n' ? '<br>' : reportText.charAt(i);
+                    i++;
+                    setTimeout(typeWriter, 25); // 타자 속도
+                } else {
+                    target.classList.remove('cursor-blink');
+                    btn.disabled = false;
+                    btn.innerText = "AI 리포트 요약하기";
+                }
+            }
+            typeWriter();
+        }
+
+        // Main Update Loop (Every 1s)
+        setInterval(() => {
+            let currentTotal = 0;
+
+            machines.forEach(m => {
+                // 기본 전력
+                m.power = m.type === 'main' ? 140 + Math.random() * 20 : 100 + Math.random() * 20;
+                
+                // 과부하 로직
+                if (surgeActive) m.power += (m.type === 'main' ? 80 : 50);
+
+                // 디지털 트윈 UI 업데이트 (에러 상태)
+                const mapEl = document.getElementById(m.domMap);
+                const dotEl = document.getElementById(m.domDot);
+                
+                if (m.isAbnormal) {
+                    mapEl.className = "absolute top-4 left-4 p-2 bg-rose-900/50 border-2 border-rose-500 rounded text-xs text-center w-24 transition-colors shadow-[0_0_15px_rgba(244,63,94,0.5)]";
+                    dotEl.className = "w-2 h-2 rounded-full bg-rose-500 mx-auto mb-1 animate-ping";
+                } else if (surgeActive && !isAiOn) {
+                    mapEl.classList.replace('border-emerald-500', 'border-amber-500');
+                    dotEl.classList.replace('bg-emerald-400', 'bg-amber-400');
+                } else {
+                    mapEl.className = `absolute ${m.id === 1 ? 'top-4 left-4' : m.id === 2 ? 'top-4 right-4' : 'bottom-4 left-[30%]'} p-2 bg-slate-800 border-2 border-emerald-500 rounded text-xs text-center w-${m.id===3?'28':'24'} transition-colors`;
+                    dotEl.className = "w-2 h-2 rounded-full bg-emerald-400 mx-auto mb-1 animate-pulse";
+                }
+
+                currentTotal += m.power;
+            });
+
+            // AI 제어 로직
+            if (isAiOn && currentTotal > PEAK_THRESHOLD - 20) {
+                const cutAmount = currentTotal - (PEAK_THRESHOLD - 30);
+                machines[2].power -= cutAmount; // 컴프레서 제어
+                currentTotal -= cutAmount;
+                
+                // 디지털 트윈에서 제어받는 기계(컴프레서) 색상 변경
+                document.getElementById('map-m3').classList.replace('border-emerald-500', 'border-indigo-500');
+                document.getElementById('dot-m3').classList.replace('bg-emerald-400', 'bg-indigo-400');
+
+                if (surgeActive) {
+                    savedMoney += Math.floor(Math.random() * 5000 + 10000);
+                    chart.data.datasets[0].borderColor = '#10b981';
+                }
+            } else if (currentTotal > PEAK_THRESHOLD) {
+                chart.data.datasets[0].borderColor = '#ef4444';
+            } else {
+                chart.data.datasets[0].borderColor = '#3b82f6';
+            }
+
+            // Update UI
+            totalPowerDisp.innerText = Math.floor(currentTotal);
+            savedCostDisp.innerText = savedMoney.toLocaleString();
+            
+            // ROI 바 업데이트
+            const progressPercent = Math.min((savedMoney / TARGET_MONEY) * 100, 100);
+            roiProgressBar.style.width = `${progressPercent}%`;
+
+            // Update Chart
+            chartData.push(currentTotal);
+            chartData.shift();
+            chart.update();
+
+        }, 1000);
+    </script>
+</body>
+</html>
